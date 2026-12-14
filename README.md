@@ -45,7 +45,7 @@ and opens the PR `Pin <what> to <sha7>` from `bot/gem-bump` or `bot/decidim-bump
 When the lock diff is that one line, no migration of the pinned repository is
 missing from `db/migrate/`, (for Decidim) its npm package manifests did not
 change, and the upgrade changed only the API docs, it builds the image from the
-PR branch and merges on success. Otherwise the PR stays open with the label
+PR branch, runs CI on it and merges when both pass. Otherwise the PR stays open with the label
 `needs-review` and a comment with the reason.
 
 The upgrade runs the pinned code, so it runs in the job without a token and its
