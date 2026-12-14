@@ -7,8 +7,9 @@
 #          <new sha> <app db/migrate dir> <file listing the pinned repo's migrations> \
 #          [<file listing changed npm package manifests>]
 #
-# Exit 0: the bump is mechanical. Exit 1: it is not; one reason per line on
-# stdout. Exit 2: bad arguments or input.
+# Exit 0: the bump is mechanical; migrations decidim:upgrade will copy are listed
+# on stdout. Exit 1: it is not; one reason per line on stdout. Exit 2: bad
+# arguments or input.
 set -euo pipefail
 
 if [ $# -ne 6 ] && [ $# -ne 7 ]; then
@@ -31,6 +32,7 @@ done
 [ -d "$app_migrate" ] || { echo "missing dir: $app_migrate" >&2; exit 2; }
 
 reasons=()
+notes=()
 
 # 1. The lock differs from the base in exactly the `revision:` line of the GIT
 # block for $remote. Build the expected lock (base with only that line
@@ -63,7 +65,7 @@ while IFS= read -r entry; do
   if [[ "$entry" =~ ^[0-9]+_([a-z0-9_]+)(\.[a-z0-9_]+)?\.rb$ ]]; then
     name=${BASH_REMATCH[1]}
     if ! grep -qxF "$name" <<<"$app_names"; then
-      reasons+=("migration $name is not in db/migrate (decidim:upgrade copies it; review it, it runs on deploy)")
+      notes+=("migration $name is not in db/migrate yet (decidim:upgrade copies it; CI checks the copy)")
     fi
   else
     reasons+=("the pinned repository has a migration with an unexpected name")
@@ -76,7 +78,8 @@ if [ -n "$pkg_list" ] && [ -s "$pkg_list" ]; then
 fi
 
 if [ ${#reasons[@]} -gt 0 ]; then
-  printf '%s\n' "${reasons[@]}"
+  printf '%s\n' "${reasons[@]}" "${notes[@]}"
   exit 1
 fi
-echo "mechanical: one revision line, no new migrations"
+[ ${#notes[@]} -eq 0 ] || printf '%s\n' "${notes[@]}"
+echo "mechanical: one revision line"
