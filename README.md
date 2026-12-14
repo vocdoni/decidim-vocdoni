@@ -39,29 +39,39 @@ The `Pin bump` workflow (`pin-bump.yml`) is dispatched by the pin watcher on z4
 when either branch moves, and runs by hand from the Actions tab. For the module
 (`vocdoni/decidim-secure_elections` `main`) and then for Decidim (`vocdoni/decidim`
 `develop`), when the branch head is not the pinned commit, it changes that
-`revision:` in `Gemfile.lock`, runs `bundle lock` and opens the PR
-`Pin <what> to <sha7>` from `bot/gem-bump` or `bot/decidim-bump`. When the lock
-diff is that one line, no migration of the pinned repository is missing from
-`db/migrate/`, and (for Decidim) its npm package manifests did not change, it
-builds the image from the PR branch and merges on success. Otherwise the PR stays
-open with the label `needs-review` and a comment with the reason.
+`revision:` in `Gemfile.lock`, runs `bundle lock` and Decidim's upgrade step
+(`bin/rails decidim:upgrade`: the engines' migrations, the API docs, npm packages)
+and opens the PR `Pin <what> to <sha7>` from `bot/gem-bump` or `bot/decidim-bump`.
+When the lock diff is that one line, no migration of the pinned repository is
+missing from `db/migrate/`, (for Decidim) its npm package manifests did not
+change, and the upgrade changed only the API docs, it builds the image from the
+PR branch and merges on success. Otherwise the PR stays open with the label
+`needs-review` and a comment with the reason.
+
+The upgrade runs the pinned code, so it runs in the job without a token and its
+diff is applied only if it touches what the upgrade may (`ci/upgrade-patch.sh`).
+It overwrites `config/sidekiq.yml` with Decidim's template; the bot keeps ours
+(it has the `vocdoni` queue) and lists the template's queues ours lacks. CI fails
+on any PR whose pins bring a migration without its copy (`ci/pinned-migrations.sh`).
 
 ### Finishing a needs-review bump
 
-Finish it by pushing the missing pieces to the bot branch. Run on a build host with
-Ruby 3.4.7 and Node 24.18 (not on a laptop):
+Unless the PR says the upgrade failed, the bot branch already has its output:
+review the migrations it added or rewrote, then push whatever else is missing. Run on a
+build host with Ruby 3.4.7 and Node 24.18 (not on a laptop):
 
 ```bash
 # 1. move the lock to the branch head (or edit DECIDIM_REF / VOCDONI_REF first)
 bundle lock --update decidim decidim-elections decidim-elections-vocdoni
-# 2. copy any new migrations from the engines
-bin/rails decidim:choose_target_plugins railties:install:migrations
-bin/rails decidim_elections_vocdoni:install:migrations
+# 2. Decidim's upgrade step (if the bot could not run it); keep our sidekiq.yml
+bin/rails decidim:upgrade decidim_elections_vocdoni:install:migrations
+git checkout config/sidekiq.yml
 # 3. refresh the npm lockfile against the new Decidim packages
 cp -r "$(bundle info --path decidim)/packages" . && npm install && rm -rf packages
 ```
 
-Commit `Gemfile.lock`, `db/migrate/` and `package-lock.json` in a PR to `main`.
+Commit `Gemfile.lock`, `db/migrate/`, `app/views/static/api/docs/`, `package.json`
+and `package-lock.json` in a PR to `main`.
 
 ## Deploying
 

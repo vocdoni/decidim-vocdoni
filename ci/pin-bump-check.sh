@@ -63,7 +63,7 @@ while IFS= read -r entry; do
   if [[ "$entry" =~ ^[0-9]+_([a-z0-9_]+)(\.[a-z0-9_]+)?\.rb$ ]]; then
     name=${BASH_REMATCH[1]}
     if ! grep -qxF "$name" <<<"$app_names"; then
-      reasons+=("migration $name is not in db/migrate (copy it with install:migrations)")
+      reasons+=("migration $name is not in db/migrate (decidim:upgrade copies it; review it, it runs on deploy)")
     fi
   else
     reasons+=("the pinned repository has a migration with an unexpected name")

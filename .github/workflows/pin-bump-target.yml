@@ -5,12 +5,13 @@
 # See README.md, "Pin bumps".
 #
 # Two jobs, so the pinned repositories never get write access here:
-# - `lock` runs `bundle lock`, which evaluates their gemspecs (their code), in
-#   a throwaway `docker run` container with no token, and hands the lock over
-#   as an artifact.
+# - `lock` runs their code with no token, in throwaway containers: `bundle lock`
+#   (their gemspecs), then `bin/rails decidim:upgrade` on main's tree with the
+#   new lock. It hands over the lock and the upgrade's diff as an artifact.
 # - `bump` holds the write token, never runs their code, and treats the
-#   artifact as untrusted input: pin-bump-check.sh accepts it only if it differs
-#   from main's lock in exactly the target's revision line.
+#   artifact as untrusted input: pin-bump-check.sh accepts the lock only if it
+#   differs from main's in exactly the target's revision line, and
+#   upgrade-patch.sh applies the diff only if it touches what the upgrade may.
 # A mechanical bump is built and merged; any other opens a PR labelled
 # needs-review. While bot/<target>-bump already proposes the branch head,
 # later runs leave it alone (so fixes pushed to it by hand survive).
@@ -31,7 +32,7 @@ jobs:
     name: Lock (no token)
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions: {}
     outputs:
       changed: ${{ steps.pin.outputs.changed }}
@@ -84,6 +85,7 @@ jobs:
             fi
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "main=$main" >> "$GITHUB_OUTPUT"
           if [ "$changed" = true ]; then
             # Each revision is unique to its GIT block.
             sed -i "s/^  revision: $pinned\$/  revision: $head/" work/Gemfile.lock
@@ -109,12 +111,45 @@ jobs:
             | head -c 1048576 > "$RUNNER_TEMP/out/Gemfile.lock"
           [ -s "$RUNNER_TEMP/out/Gemfile.lock" ] || { echo "::error::bundle lock produced no lock"; exit 1; }
 
+      # Decidim's upgrade step (README.md, "Pin bumps"), in the image's build stage. A failure is
+      # not fatal: the bump job then leaves the PR for review.
+      - name: decidim:upgrade
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          MAIN: ${{ steps.pin.outputs.main }}
+        run: |
+          set -uo pipefail
+          out=$RUNNER_TEMP/out tree=$RUNNER_TEMP/tree
+          : > "$out/upgrade.patch"
+          status=failed
+          if git init -q "$tree" \
+            && git -C "$tree" fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$MAIN" \
+            && git -C "$tree" checkout -q FETCH_HEAD \
+            && cp "$out/Gemfile.lock" "$tree/Gemfile.lock" \
+            && docker build -q --target build -t pin-bump-upgrade "$tree" > /dev/null \
+            && docker run --rm -e SECRET_KEY_BASE_DUMMY=1 -e DATABASE_URL=postgres://none@127.0.0.1:1/none \
+              pin-bump-upgrade bash -c 'set -euo pipefail; cd /app
+                g() { git -c user.name=upgrade -c user.email=upgrade@localhost "$@"; }
+                g init -q . && g add -A && g commit -qm base
+                if ! bin/rails decidim:upgrade decidim_elections_vocdoni:install:migrations \
+                    < /dev/null > /tmp/upgrade.log 2>&1; then
+                  tail -n 40 /tmp/upgrade.log >&2; exit 1
+                fi
+                g add -A && g diff --cached --binary' \
+              | head -c 52428800 > "$out/upgrade.patch"; then
+            status=ok
+          else
+            : > "$out/upgrade.patch"
+            echo "::warning::decidim:upgrade failed; the bump will need a review"
+          fi
+          echo "$status" > "$out/upgrade.status"
+
       - name: Upload the lock
         if: steps.pin.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.target }}-bump-lock
-          path: ${{ runner.temp }}/out/Gemfile.lock
+          path: ${{ runner.temp }}/out/
           retention-days: 5
           if-no-files-found: error
           overwrite: true
@@ -237,7 +272,22 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q -B "$BOT"
           cp "$RUNNER_TEMP/artifact/Gemfile.lock" Gemfile.lock
-          git commit -q -m "chore: pin $WHAT to $SHORT" -- Gemfile.lock
+          review=false
+          if [ "$(head -c 16 "$RUNNER_TEMP/artifact/upgrade.status")" = ok ]; then
+            code=0
+            bash ci/upgrade-patch.sh "$RUNNER_TEMP/artifact/upgrade.patch" > "$RUNNER_TEMP/upgrade.txt" || code=$?
+            case $code in
+              0) ;;
+              1 | 2) review=true ;;
+              *) echo "::error::upgrade-patch.sh failed (exit $code)"; exit 1 ;;
+            esac
+          else
+            echo "decidim:upgrade failed in the lock job: run it on the bot branch (README.md)" > "$RUNNER_TEMP/upgrade.txt"
+            review=true
+          fi
+          echo "upgrade_review=$review" >> "$GITHUB_OUTPUT"
+          git add -A
+          git commit -q -m "chore: pin $WHAT to $SHORT"
           git push -q --force origin "$BOT"
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -254,6 +304,12 @@ jobs:
                 || echo "(history between the two revisions is not available)"; } | tr -d '`' | head -n 200
             echo '```'
             echo
+            if [ -s "$RUNNER_TEMP/upgrade.txt" ]; then
+              echo "decidim:upgrade:"
+              echo
+              sed 's/^/- /' "$RUNNER_TEMP/upgrade.txt"
+              echo
+            fi
             echo "Opened by the Pin bump workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } > "$body"
 
@@ -268,7 +324,9 @@ jobs:
           echo "number=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Not mechanical, leave the PR for review
-        if: steps.check.outputs.stale != 'true' && steps.check.outputs.mechanical == 'false'
+        if: >-
+          steps.check.outputs.stale != 'true'
+          && (steps.check.outputs.mechanical == 'false' || steps.pr.outputs.upgrade_review == 'true')
         env:
           PR: ${{ steps.pr.outputs.number }}
         run: |
@@ -276,7 +334,7 @@ jobs:
           {
             echo "Not merged automatically: this bump needs a review."
             echo
-            sed 's/^/- /' "$RUNNER_TEMP/check.txt"
+            sed 's/^/- /' "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/upgrade.txt"
             echo
             echo "Finish it by pushing to \`$BOT\` (see README.md, \"Finishing a needs-review bump\")."
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -285,7 +343,9 @@ jobs:
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - name: Build the bump branch (no push)
-        if: steps.check.outputs.stale != 'true' && steps.check.outputs.mechanical == 'true'
+        if: >-
+          steps.check.outputs.stale != 'true'
+          && steps.check.outputs.mechanical == 'true' && steps.pr.outputs.upgrade_review != 'true'
         id: build
         env:
           HEAD: ${{ steps.pr.outputs.head }}

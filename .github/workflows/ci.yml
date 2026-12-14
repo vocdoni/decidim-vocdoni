@@ -23,3 +23,14 @@ jobs:
 
       - name: pin-bump-check tests
         run: bash ci/pin-bump-check_test.sh
+
+      - name: pinned-migrations tests
+        run: bash ci/pinned-migrations_test.sh
+
+      - name: upgrade-patch tests
+        run: bash ci/upgrade-patch_test.sh
+
+      # The app runs only migrations copied into db/migrate: a pin that brings one without its copy
+      # 500s every page once deployed.
+      - name: Migrations of the pinned engines are in db/migrate
+        run: bash ci/pinned-migrations.sh Gemfile.lock db/migrate

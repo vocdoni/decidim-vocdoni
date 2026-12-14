@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 # This migration comes from decidim_surveys (originally 20200609090533)
+# This file has been modified by `decidim upgrade:migrations` task on 2026-12-14 10:25:07 UTC
+# rubocop:disable Rails/Output
 # rubocop:disable Style/GuardClause
 class CheckLegacyTables < ActiveRecord::Migration[5.2]
   class Answer < ApplicationRecord
@@ -111,3 +113,4 @@ class CheckLegacyTables < ActiveRecord::Migration[5.2]
 end
 
 # rubocop:enable Style/GuardClause
+# rubocop:enable Rails/Output

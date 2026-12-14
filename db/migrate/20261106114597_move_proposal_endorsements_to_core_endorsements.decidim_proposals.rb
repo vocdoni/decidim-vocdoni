@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 # This migration comes from decidim_proposals (originally 20200120215928)
+# This file has been modified by `decidim upgrade:migrations` task on 2026-12-14 10:25:07 UTC
 # This migration must be executed after CreateDecidimEndorsements migration in decidim-core.
 class MoveProposalEndorsementsToCoreEndorsements < ActiveRecord::Migration[5.2]
   class ProposalEndorsement < ApplicationRecord
@@ -27,7 +28,7 @@ class MoveProposalEndorsementsToCoreEndorsements < ActiveRecord::Migration[5.2]
       )
     end
     # update new `decidim_proposals_proposal.endorsements_count` counter cache
-    Decidim::Proposals::Proposal.unscoped.select(:id).find_each do |proposal|
+    Decidim::Proposals::Proposal.unscoped.select(:id).all.find_each do |proposal|
       Decidim::Proposals::Proposal.reset_counters(proposal.id, :endorsements)
     end
   end
@@ -48,7 +49,7 @@ class MoveProposalEndorsementsToCoreEndorsements < ActiveRecord::Migration[5.2]
       )
     end
     # update `decidim_proposals_proposal.proposal_endorsements_count` counter cache
-    Decidim::Proposals::Proposal.select(:id).find_each do |proposal|
+    Decidim::Proposals::Proposal.select(:id).all.find_each do |proposal|
       Decidim::Proposals::Proposal.reset_counters(proposal.id, :proposal_endorsements)
     end
   end
