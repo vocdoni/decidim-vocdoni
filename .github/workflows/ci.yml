@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The pin bump dispatches it on its branch: pull requests opened with GITHUB_TOKEN trigger no
+  # workflows, and main requires this check.
+  workflow_dispatch:
 
 permissions:
   contents: read

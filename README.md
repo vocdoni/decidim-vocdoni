@@ -42,10 +42,11 @@ when either branch moves, and runs by hand from the Actions tab. For the module
 `revision:` in `Gemfile.lock`, runs `bundle lock` and Decidim's upgrade step
 (`bin/rails decidim:upgrade`: the engines' migrations, the API docs, npm packages)
 and opens the PR `Pin <what> to <sha7>` from `bot/gem-bump` or `bot/decidim-bump`.
-When the lock diff is that one line, no migration of the pinned repository is
-missing from `db/migrate/`, (for Decidim) its npm package manifests did not
-change, and the upgrade changed only the API docs, it builds the image from the
-PR branch and merges on success. Otherwise the PR stays open with the label
+When the lock diff is that one line, (for Decidim) its npm package manifests did
+not change, and the upgrade changed only the API docs and migrations, it builds
+the image from the PR branch, runs CI on it and merges when both pass. New
+migrations merge too: the PR lists them, CI fails if one lacks its copy, and the
+DEV updater restores its database when a deploy fails. Otherwise the PR stays open with the label
 `needs-review` and a comment with the reason.
 
 The upgrade runs the pinned code, so it runs in the job without a token and its
@@ -57,7 +58,7 @@ on any PR whose pins bring a migration without its copy (`ci/pinned-migrations.s
 ### Finishing a needs-review bump
 
 Unless the PR says the upgrade failed, the bot branch already has its output:
-review the migrations it added or rewrote, then push whatever else is missing. Run on a
+push whatever else is missing. Run on a
 build host with Ruby 3.4.7 and Node 24.18 (not on a laptop):
 
 ```bash

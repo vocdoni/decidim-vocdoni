@@ -342,7 +342,7 @@ jobs:
           gh pr edit "$PR" --add-label needs-review
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
 
-      - name: Build the bump branch (no push)
+      - name: CI and image build on the bump branch (no push)
         if: >-
           steps.check.outputs.stale != 'true'
           && steps.check.outputs.mechanical == 'true' && steps.pr.outputs.upgrade_review != 'true'
@@ -351,22 +351,32 @@ jobs:
           HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
+          # dispatched <workflow file>: the run on $BOT's head, once it shows up.
+          dispatched() {
+            local id=
+            for _ in $(seq 1 24); do
+              sleep 5
+              id=$(gh run list --workflow "$1" --branch "$BOT" --event workflow_dispatch \
+                --limit 20 --json databaseId,headSha \
+                --jq "map(select(.headSha == \"$HEAD\")) | .[0].databaseId // empty")
+              [ -n "$id" ] && break
+            done
+            [ -n "$id" ] || { echo "::error::the dispatched $1 run did not show up"; exit 1; }
+            echo "$id"
+          }
+          # main requires CI's checks; the PR's own CI does not run (opened with GITHUB_TOKEN).
+          gh workflow run ci.yml --ref "$BOT"
           gh workflow run image.yml --ref "$BOT" -f push=false
-          run_id=
-          for _ in $(seq 1 24); do
-            sleep 5
-            run_id=$(gh run list --workflow image.yml --branch "$BOT" --event workflow_dispatch \
-              --limit 20 --json databaseId,headSha \
-              --jq "map(select(.headSha == \"$HEAD\")) | .[0].databaseId // empty")
-            [ -n "$run_id" ] && break
+          ok=true
+          for wf in ci.yml image.yml; do
+            run_id=$(dispatched "$wf")
+            if ! gh run watch "$run_id" --exit-status --interval 30 > /dev/null; then
+              ok=false
+              echo "run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_OUTPUT"
+              break
+            fi
           done
-          [ -n "$run_id" ] || { echo "::error::the dispatched image build did not show up"; exit 1; }
-          echo "run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_OUTPUT"
-          if gh run watch "$run_id" --exit-status --interval 30 > /dev/null; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
 
       - name: Build failed, leave the PR for review
         if: steps.build.outputs.ok == 'false'
@@ -375,10 +385,10 @@ jobs:
           RUN_URL: ${{ steps.build.outputs.run_url }}
         run: |
           set -euo pipefail
-          printf 'Not merged automatically: the image build failed.\n\nBuild: %s\n' "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+          printf 'Not merged automatically: CI or the image build failed.\n\nRun: %s\n' "$RUN_URL" > "$RUNNER_TEMP/comment.md"
           gh pr edit "$PR" --add-label needs-review
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
-          echo "::error::image build failed: $RUN_URL"
+          echo "::error::CI or the image build failed: $RUN_URL"
           exit 1
 
       - name: Merge and build main

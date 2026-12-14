@@ -6,7 +6,8 @@
 # Decidim's template adds and ours lacks are reported.
 #
 # usage: upgrade-patch.sh <patch>
-# Exit 0: applied, nothing to review. Exit 1: applied, one reason to review per line on stdout.
+# Exit 0: applied, nothing to review; migrations it added or rewrote are listed on stdout.
+# Exit 1: applied, one reason to review per line on stdout.
 # Exit 2: not applied (rejected or unreadable), the reason on stdout.
 set -euo pipefail
 
@@ -42,15 +43,16 @@ done < "$work/numstat"
 [ ${#paths[@]} -gt 0 ] || reject "it lists no files"
 
 reasons=()
+notes=()
 sidekiq=false
 for p in "${paths[@]}"; do
   if [[ "$p" =~ $mig_re ]]; then
     is_in "$p" "${deleted[@]}" && reject "it deletes $p"
     if is_in "$p" "${created[@]}"; then
-      reasons+=("decidim:upgrade added $p (review it; it runs on deploy)")
+      notes+=("decidim:upgrade added $p (it runs on deploy)")
     else
       # decidim:upgrade:migrations aligns copies with their source; a migration already run is not run again.
-      reasons+=("decidim:upgrade rewrote $p to match its source")
+      notes+=("decidim:upgrade rewrote $p to match its source")
     fi
   elif [[ "$p" =~ $docs_re ]]; then
     case "/$p/" in */../* | */./*) reject "unexpected path: $p" ;; esac
@@ -79,6 +81,5 @@ if [ "$sidekiq" = true ]; then
   [ -z "$new" ] || reasons+=("config/sidekiq.yml kept; Decidim's template has queues it lacks: $new")
 fi
 
-[ ${#reasons[@]} -eq 0 ] && exit 0
-printf '%s\n' "${reasons[@]}"
-exit 1
+printf '%s\n' "${reasons[@]}" "${notes[@]}" | sed '/^$/d'
+[ ${#reasons[@]} -eq 0 ] || exit 1

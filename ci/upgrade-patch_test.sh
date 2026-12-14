@@ -68,7 +68,7 @@ expect "package.json reported" mig 1 "decidim:upgrade changed package.json"
 expect "sidekiq kept, new queue reported" sidekiq_new 1 "queues it lacks: spam" "$clean"
 expect "sidekiq kept, nothing new" sidekiq_same 0 "" "$clean"
 expect "Gemfile rejected" gemfile 2 "it touches Gemfile" "$clean"
-expect "existing migration rewritten" oldmig 1 "rewrote db/migrate/20260101000000_a.decidim.rb" 'grep -q "# x" db/migrate/20260101000000_a.decidim.rb'
+expect "existing migration rewritten" oldmig 0 "rewrote db/migrate/20260101000000_a.decidim.rb" 'grep -q "# x" db/migrate/20260101000000_a.decidim.rb'
 expect "migration deletion rejected" delmig 2 "it deletes db/migrate/20260101000000_a.decidim.rb" "$clean"
 expect "symlink rejected" symlink 2 "unexpected change" "$clean"
 expect "rename rejected" rename 2 "unexpected change" "$clean"
