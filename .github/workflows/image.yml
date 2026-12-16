@@ -1,7 +1,7 @@
 # Builds the decidim.vocdoni.dev image from the repository root.
-# main pushes publish ghcr.io/vocdoni/decidim-vocdoni:sha-<12> and :develop (the
-# tag decidim-dev follows); pull requests and workflow_dispatch with push=false
-# only build.
+# main builds publish ghcr.io/vocdoni/decidim-vocdoni:sha-<12> and :develop, then ask vocdoni-infra to
+# deploy that image to decidim-dev (its deploy-dev.yml); pull requests and workflow_dispatch with
+# push=false only build.
 name: Image
 
 on:
@@ -50,6 +50,9 @@ jobs:
     name: Build image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      push: ${{ steps.meta.outputs.push }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,3 +139,28 @@ jobs:
               echo "Check build of \`$GITHUB_SHA\` (not pushed)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Every main build that pushed :develop: a push, or the pin bump's dispatch after its merge (merges made
+  # with GITHUB_TOKEN fire no push). vocdoni-infra holds the z4 key and checks sha, digest and label.
+  deploy-dev:
+    needs: build
+    if: github.repository == 'vocdoni/decidim-vocdoni' && needs.build.outputs.push == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    # The dev environment (default branch only) holds INFRA_DISPATCH_TOKEN, Actions read and write on vocdoni-infra.
+    environment:
+      name: dev
+      deployment: false
+    steps:
+      - name: Ask vocdoni-infra to deploy this commit to DEV
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [ -n "$DIGEST" ] || { echo "::error::no image digest for $GITHUB_SHA"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::no INFRA_DISPATCH_TOKEN secret in the dev environment"; exit 1; }
+          gh workflow run deploy-dev.yml -R vocdoni/vocdoni-infra --ref main -f component=decidim-vocdoni \
+            -f sha="$GITHUB_SHA" -f digest="$DIGEST"
+          echo "::notice::vocdoni-infra deploy-dev.yml dispatched for decidim-vocdoni $GITHUB_SHA ($DIGEST)"
