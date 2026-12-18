@@ -148,19 +148,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
-    # The dev environment (default branch only) holds INFRA_DISPATCH_TOKEN, Actions read and write on vocdoni-infra.
-    environment:
-      name: dev
-      deployment: false
     steps:
+      # A one-hour vocdoni-infra-bot token with Actions write on vocdoni-infra only; vocdoni-infra checks
+      # sha, digest and label (its releases/README.md, The bot).
+      - id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.VOCDONI_INFRA_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.VOCDONI_INFRA_BOT_PRIVATE_KEY }}
+          repositories: vocdoni-infra
+          permission-actions: write
       - name: Ask vocdoni-infra to deploy this commit to DEV
         env:
-          GH_TOKEN: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
           [ -n "$DIGEST" ] || { echo "::error::no image digest for $GITHUB_SHA"; exit 1; }
-          [ -n "$GH_TOKEN" ] || { echo "::error::no INFRA_DISPATCH_TOKEN secret in the dev environment"; exit 1; }
           gh workflow run deploy-dev.yml -R vocdoni/vocdoni-infra --ref main -f component=decidim-vocdoni \
             -f sha="$GITHUB_SHA" -f digest="$DIGEST"
           echo "::notice::vocdoni-infra deploy-dev.yml dispatched for decidim-vocdoni $GITHUB_SHA ($DIGEST)"
