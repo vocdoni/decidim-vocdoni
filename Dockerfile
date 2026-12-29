@@ -78,5 +78,10 @@ USER rails
 
 ENV RAILS_LOG_TO_STDOUT=1
 
+# What /version.json reports (lib/version_json.rb).
+ARG COMMIT_SHA=
+ARG BUILD_URL=
+ENV BUILD_COMMIT=$COMMIT_SHA BUILD_URL=$BUILD_URL
+
 EXPOSE 3000
 CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]
