@@ -33,6 +33,9 @@ jobs:
       - name: upgrade-patch tests
         run: bash ci/upgrade-patch_test.sh
 
+      - name: version.json tests
+        run: ruby ci/version_json_test.rb
+
       # The app runs only migrations copied into db/migrate: a pin that brings one without its copy
       # 500s every page once deployed.
       - name: Migrations of the pinned engines are in db/migrate

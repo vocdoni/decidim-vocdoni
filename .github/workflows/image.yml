@@ -117,6 +117,9 @@ jobs:
           push: ${{ steps.meta.outputs.push == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            COMMIT_SHA=${{ github.sha }}
+            BUILD_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # One plain manifest, no attestation index: the digest GHCR reports is
           # the one z4 and Railway pull and the one workflow 3 promotes.
           provenance: false

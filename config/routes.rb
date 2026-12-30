@@ -3,6 +3,8 @@
 require "sidekiq/web"
 
 Rails.application.routes.draw do
+  # Before Decidim, whose engine answers every other path.
+  get "/version.json", to: ->(env) { VersionJson.call(env) }, format: false
   mount Decidim::Core::Engine => "/"
   authenticate :user, ->(u) { u.admin? } do
     mount Sidekiq::Web => "/sidekiq"

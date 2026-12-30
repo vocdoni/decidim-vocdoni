@@ -32,6 +32,8 @@ follows). The image is built from the repository root with `Dockerfile`.
 4. `scripts/apply.sh try` in vocdoni/vocdoni-infra deploys the pinned digest to Railway
    (see [railway/decidim-vocdoni](https://github.com/vocdoni/vocdoni-infra/tree/main/railway/decidim-vocdoni)
    in vocdoni/vocdoni-infra for deploying, rollback, variables and crons).
+5. When vocdoni-infra tags a promoted commit `vX.Y.Z`, `version-tag.yml` adds that tag to its `sha-<12>` image.
+   `GET /version.json` reports the version the deploy set and the image's commit.
 
 ## Pin bumps
 
